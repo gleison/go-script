@@ -1,4 +1,4 @@
-///usr/bin/true && exec /usr/bin/env script.go "$0" "$@" && exit
+// 2>/dev/null; gorun "$0" "$@"; exit $?
 // vim:set ft=go:
 
 package main
