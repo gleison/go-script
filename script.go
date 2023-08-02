@@ -1,4 +1,4 @@
-///usr/bin/env go run $0 $@ && exit;
+///usr/bin/env go run $0 $@ && exit $?;
 
 package main
 
@@ -15,17 +15,13 @@ import (
 	"syscall"
 )
 
-// Version of this script.
-const Version = "1.0.0"
+const Version = "1.1.0"
 
-// Command line arguments
 var (
-	debug   bool
 	version bool
 )
 
 func init() {
-	flag.BoolVar(&debug, "debug", false, "Verbose debug logging")
 	flag.BoolVar(&version, "version", false, "Show version number and exit")
 }
 
@@ -36,7 +32,6 @@ func main() {
 		os.Exit(0)
 	}
 
-	// Parse the script name and remaining arguments.
 	args := flag.Args()
 	if len(args) == 0 {
 		usage()
@@ -44,39 +39,31 @@ func main() {
 	scriptName := args[0]
 	argv := args[1:]
 
-	// Verify it's a file.
 	if _, err := os.Stat(scriptName); os.IsNotExist(err) {
 		die("%s: not a file", scriptName)
 	}
 
-	// Make a temp file with a *.go extension
 	tmpfile, err := NamedTempFile("", "script", ".go")
 	if err != nil {
 		die("tempfile error: %s", err)
 	}
-	log("scriptName: %s; tmpFile: %s", scriptName, tmpfile.Name())
-
-	// Read the source and write it to the new file.
-	src, err := ioutil.ReadFile(scriptName)
-	dieIfError(err)
-	_, err = tmpfile.Write(src)
-	dieIfError(err)
-	err = tmpfile.Close()
-	dieIfError(err)
-
-	// Catch interrupt signals to clean up the tempfile.
 	interrupt := make(chan os.Signal, 2)
 	signal.Notify(interrupt, os.Interrupt, syscall.SIGTERM)
 	go func() {
 		<-interrupt
-		log("interrupt detected; cleaning up tempfile")
 		err = os.Remove(tmpfile.Name())
 		if err != nil {
 			die("remove tmpfile error: %s", err)
 		}
 	}()
 
-	// Finally, `go run` the script from $TMPDIR.
+	src, err := ioutil.ReadFile(scriptName)
+	dieIfError(err)
+	_, err = tmpfile.Write(src)
+	dieIfError(err)
+	err = tmpfile.Close()
+	dieIfError(err)
+	
 	goArgs := append([]string{"run", tmpfile.Name()}, argv...)
 	c := exec.Command(
 		"go",
@@ -87,19 +74,12 @@ func main() {
 	c.Stderr = os.Stderr
 	err = c.Run()
 	if err != nil {
-		fmt.Printf("[script.go] script error: %s\n", err)
+		die("[script.go] script error: %s\n", err)
 	}
 
-	log("cleaning up tempfile")
 	os.Remove(tmpfile.Name())
 }
 
-// handler for Ctrl-C cleaning up the temp file.
-func cleanup() {
-	fmt.Println("cleanup")
-}
-
-// NamedTempFile is like ioutil.TempFile but accepts a suffix too.
 func NamedTempFile(dir, prefix, suffix string) (f *os.File, err error) {
 	if dir == "" {
 		dir = os.TempDir()
@@ -130,12 +110,6 @@ func usage() {
 		"See script.go -h for command line options.\n",
 	)
 	os.Exit(0)
-}
-
-func log(message string, v ...interface{}) {
-	if debug {
-		fmt.Printf("[script.go] "+message+"\n", v...)
-	}
 }
 
 func die(message string, v ...interface{}) {
