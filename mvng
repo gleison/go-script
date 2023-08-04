@@ -1,0 +1,164 @@
+///usr/bin/true && exec /usr/bin/env script.go "$0" "$@" && exit
+// vim:set ft=go:
+
+package main
+
+import (
+	"bytes"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+)
+
+const VERSION = "1.0.0"
+
+// Constants
+const DEFAULT_STEP = "clean install"
+const MVN = "mvn"
+
+var COLORS = map[string]string{"black": "30", "red": "31", "green": "32", "brown": "33", "blue": "34", "purple": "35", "sea_green": "36", "pale_gray": "37", "white": "38", "almost_black": "1;30", "blood_red": "1;31", "pale_green": "1;32", "yellow": "1;33", "royal_blue": "1;34", "indigo": "1;35", "cyan": "1;36", "almost_white": "1;37", "bold_white": "1;38"}
+
+const BAR = "-------------------------------------------------------------------------------"
+const SUCCESS_EXIT = 0
+const ERROR_EXIT = 1
+
+// Global Variables
+var useCurrentModule = false
+var modules = []string{}
+var steps = ""
+var opts = ""
+var emptyFile = false
+
+var (
+	v bool
+	s bool
+	t bool
+)
+
+func init() {
+	flag.BoolVar(&v, "v", false, "Show version number and exit")
+	flag.BoolVar(&s, "s", false, "-DskipTests maven parameter")
+	flag.BoolVar(&t, "t", false, "-Dmaven.test.skip=true maven parameter")
+}
+
+func main() {
+	getopt()
+	// printInfo
+	run()
+}
+
+func run() {
+	mvnCommand := MVN + " " + steps + " " + opts
+	path, _ := os.Getwd()
+	for _, module := range modules {
+		fmt.Println(outputInfo(module))
+		shellCmd := "cd " + module + " && " + mvnCommand + " && cd " + path
+		_, err := shellExec(shellCmd)
+		if err != nil {
+			fmt.Println(outputError("BUILD ERROR IN " + module))
+			os.Exit(ERROR_EXIT)
+		}
+	}
+	fmt.Println(outputSuccess("FINISHED"))
+	os.Exit(SUCCESS_EXIT)
+}
+
+func shellExec(shellCmd string) (string, error) {
+	var stdout bytes.Buffer
+	cmd := exec.Command("bash", "-c", shellCmd)
+	cmd.Stdout = io.MultiWriter(os.Stdout, &stdout)
+	cmd.Stderr = os.Stderr
+	err := cmd.Run()
+	return stdout.String(), err
+}
+
+func getopt() {
+	flag.Parse()
+	parse_opts()
+
+	args := flag.Args()
+	parse_cmds(args)
+
+	if steps == "" {
+		steps = DEFAULT_STEP
+	}
+	if len(modules) == 0 {
+		if emptyFile {
+			fmt.Println(outputError("ERROR: no modules"))
+			os.Exit(ERROR_EXIT)
+		} else {
+			modules = append(modules, "./")
+		}
+	}
+}
+
+func parse_opts() {
+	if v {
+		fmt.Printf("This is mvng v%v\n", VERSION)
+		os.Exit(0)
+	} else if t {
+		opts += " -Dmaven.test.skip=true"
+		if s {
+			fmt.Println(outputError("WARNING: parameter -s is ignored if -t exists"))
+		}
+	} else if s {
+		opts += " -DskipTests"
+	}
+}
+
+func parse_cmds(args []string) {
+	path, _ := os.Getwd()
+	for _, arg := range args {
+		modulePath := path + "/" + arg
+		if exists(modulePath) {
+			if isDirectory(modulePath) {
+				modules = append(modules, arg)
+			} else {
+				fmt.Println(outputError("ERROR: " + arg + "is not a module"))
+				os.Exit(ERROR_EXIT)
+			}
+		} else {
+			steps += " " + arg
+		}
+	}
+	if len(modules) == 0 {
+		emptyFile = true
+	}
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil || !os.IsNotExist(err)
+}
+func isDirectory(path string) bool {
+	fileInfo, err := os.Stat(path)
+	if err != nil {
+		return false
+	}
+	return fileInfo.IsDir()
+}
+
+func outputInfo(s string) string {
+	return output("yellow", s)
+}
+
+func outputError(s string) string {
+	return output("blood_red", s)
+}
+
+func outputSuccess(s string) string {
+	return output("pale_green", s)
+}
+
+func output(color string, s string) string {
+	return paint(color, BAR) + "\n\t\t" + paint(color, s) + "\n" + paint(color, BAR) + "\n"
+}
+
+func paint(color string, text string) string {
+	if _, contains := COLORS[color]; contains {
+		return "\x1b[;" + COLORS[color] + "m" + text + "\x1b[0m"
+	}
+	return text
+}
